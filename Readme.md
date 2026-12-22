@@ -80,6 +80,7 @@ A test replays the same prices through both the backtester and the paper trader,
 
 ```bash
 go test -race ./...
+go run ./tools/hardcoded   # no typed-in results, secrets or personal paths
 ```
 
 ## License

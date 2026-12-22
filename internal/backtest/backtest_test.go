@@ -126,3 +126,27 @@ func TestBadBarsAreRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestDifferentPricesGiveDifferentResults(t *testing.T) {
+	cfg := config(10_000)
+	cfg.FeeRate = decimal.RequireFromString("0.001")
+	seen := map[string]map[float64]bool{}
+	const seeds = 3
+	for seed := int64(1); seed <= seeds; seed++ {
+		r := run(t, cfg, strategies.Settings{Name: "sma", Short: 5, Long: 20}, nil, simulator.Bars(day, 1000, 100, 0.01, seed)).Report
+		for name, value := range map[string]float64{
+			"return": r.Return, "buy and hold": r.Benchmark, "drawdown": r.MaxDrawdown, "sharpe": r.Sharpe,
+			"fees": r.Fees.InexactFloat64(), "closed profit": r.Realized.InexactFloat64(),
+		} {
+			if seen[name] == nil {
+				seen[name] = map[float64]bool{}
+			}
+			seen[name][value] = true
+		}
+	}
+	for name, values := range seen {
+		if len(values) != seeds {
+			t.Errorf("%s was the same for different prices", name)
+		}
+	}
+}

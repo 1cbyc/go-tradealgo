@@ -1,0 +1,24 @@
+name: no hardcoding
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-hardcoding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: the check catches planted examples
+        run: go test ./tools/hardcoded
+      - name: no typed-in results, secrets or personal paths
+        run: go run ./tools/hardcoded
+      - name: results follow from the prices and trades
+        run: go test ./internal/backtest -run 'DifferentPrices|Reconciles'
