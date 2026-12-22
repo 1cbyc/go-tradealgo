@@ -1,292 +1,96 @@
 > **Licensing update (31 October 2026):** The current policy requires prior written permission for reuse and a separate agreement for AI training. See [LICENSE](LICENSE). Earlier grants remain valid for previously licensed material; [LICENSE.previous](LICENSE.previous) preserves those terms. Any older license descriptions below describe the previous policy. Contact [ei@nsisong.com](mailto:ei@nsisong.com).
 
-# Trade Algorithm Go
+# Trade Algo Go
 
-An algorithmic trading system built in Go for developing, testing, and executing trading strategies in a simulated market environment.
+Test trading strategies on past crypto prices, then paper trade them on live ones. Prices are real and come from Coinbase's public feed. The money is pretend: no account is needed, and there is no code that can place a real order.
 
-## Features
+## Run it
 
-### Core Trading Engine
-- **Real-time Order Processing**: High-performance order validation and execution
-- **Portfolio Management**: Comprehensive portfolio tracking with P&L calculations
-- **Risk Management**: Advanced risk metrics including VaR, Sharpe ratio, and drawdown analysis
-- **Concurrent Processing**: Multi-threaded architecture for high-frequency operations
-
-### Trading Strategies
-- **Moving Average Crossover**: Sophisticated MA strategy with signal confirmation
-- **Extensible Framework**: Easy to add new strategies with the Strategy interface
-- **Risk-Adjusted Sizing**: Position sizing based on portfolio constraints and risk limits
-- **Confidence Scoring**: Signal strength assessment for trade decisions
-
-### Market Simulation
-- **Realistic Price Generation**: Normal distribution with volatility modeling
-- **Volume Simulation**: Dynamic volume changes with realistic patterns
-- **Trend Modeling**: Gradual trend changes over time
-- **Market Events**: Support for price shocks and volatility spikes
-
-### Risk Management
-- **Position-Level Risk**: VaR, Expected Shortfall, Volatility, Beta calculations
-- **Portfolio-Level Risk**: Total risk exposure and correlation analysis
-- **Risk Controls**: Stop loss, take profit, trailing stops, position limits
-- **Real-time Monitoring**: Continuous risk assessment and alerting
-
-## Quick Start
-
-### Prerequisites
-- Go 1.21 or higher
-- Git
-
-### Installation
+You need Go 1.26 or newer.
 
 ```bash
-git clone https://github.com/1cbyc/trade-algo-go.git
-cd trade-algo-go
-go mod tidy
+git clone https://github.com/1cbyc/go-tradealgo.git
+cd go-tradealgo
+
+go run . backtest
 ```
 
-### Basic Usage
+| Command | What it does |
+|---|---|
+| `backtest` | tests a strategy on a year of hourly BTC-USD prices |
+| `paper` | trades live prices until you press ctrl+c |
+| `status` | shows how the paper run is doing |
+| `simulate` | uses made-up prices, without a network |
+
+Add `-h` after a command to see every flag. Some examples:
 
 ```bash
-# Run with default settings (5 minutes, $100k initial cash)
-go run main.go
-
-# Run with custom parameters
-go run main.go -cash 500000 -duration 10m -log-level debug
-
-# Build and run
-go build -o trade-algo-go
-./trade-algo-go -cash 1000000 -duration 1h
+go run . backtest -product ETH-USD -days 730 -strategy ema -short 24 -long 120
+go run . backtest -until 2025-06-30 -trailing-stop 0.05 -v
+go run . paper -products BTC-USD,ETH-USD
 ```
 
-### Command Line Options
+## Strategies
 
-- `-cash`: Initial portfolio cash (default: $100,000)
-- `-duration`: Simulation duration (default: 5 minutes)
-- `-log-level`: Logging level - debug, info, warn, error (default: info)
+Each one reads hourly closing prices and either holds the coin or holds cash.
 
-## Architecture
+| Name | Holds when | Flags |
+|---|---|---|
+| `sma` | the short average is above the long average | `-short`, `-long` |
+| `ema` | the same, with averages that favour recent prices | `-short`, `-long` |
+| `reversion` | from a sharp dip below the average until the price is back at it | `-long`, `-entry` |
 
-<!-- ### Project Structure
-```
-trade-algo-go/
-├── internal/
-│   ├── models/          # Data structures and types
-│   ├── engine/          # Trading engine core
-│   ├── strategies/      # Trading strategy implementations
-│   └── simulator/       # Market data simulation
-├── docs/               # Documentation
-├── main.go            # Application entry point
-├── go.mod             # Go module definition
-└── README.md          # This file
-``` -->
+To add one, implement `Strategy` in `internal/strategies` and add it to `New`.
 
-### Key Components
+## What it assumes
 
-#### Trading Engine (`internal/engine/`)
-- **Order Processing**: Validates and executes trading orders
-- **Trade Recording**: Maintains comprehensive trade history
-- **Strategy Execution**: Runs trading algorithms periodically
-- **Risk Management**: Monitors portfolio risk levels
-- **Portfolio Updates**: Real-time portfolio value calculations
+- A strategy's order fills at the next price, never the price that produced the signal. In a backtest, a stop or profit target fills at its own level, or at the bar's opening price if that is already past it.
+- Every fill pays a 0.1% fee and 0.05% slippage. Real costs depend on the exchange and account.
+- It starts with $10,000 and puts at most $5,000 into one position.
+- Buy and hold is measured with the same size limit and costs.
+- When one bar touches both a stop and a profit target, the backtest assumes the stop came first.
 
-#### Strategies (`internal/strategies/`)
-- **Base Strategy**: Common functionality for all strategies
-- **Moving Average Strategy**: MA crossover implementation
-- **Strategy Interface**: Contract for implementing new strategies
-- **Risk Calculation**: Position and portfolio risk assessment
+## Safety limits
 
-#### Market Simulator (`internal/simulator/`)
-- **Price Generation**: Realistic price movements using normal distribution
-- **Volume Simulation**: Dynamic volume changes
-- **Trend Modeling**: Gradual market trend changes
-- **Event System**: Market events and volatility spikes
+| Flag | Default | Effect |
+|---|---|---|
+| `-max-drawdown` | 25% | sells everything and stops buying for the rest of the run |
+| `-max-entries` | 10 | most buys in one UTC day |
+| `-stop-loss` | off | sells this far below the buy price |
+| `-take-profit` | off | sells this far above the buy price |
+| `-trailing-stop` | off | sells this far below the highest price since the buy |
 
-## Trading Strategies
+The daily limit only blocks buys. The other four close positions, and no limit can block a sale. After a stop, the strategy has to give a new signal before it buys again.
 
-### Moving Average Crossover Strategy
+## Paper trading
 
-This strategy implements a sophisticated moving average crossover system:
+The run is saved to `data/paper.json`, so stopping and starting carries on where it left off. Settings are fixed for a run. To try others, use another `-state` file.
 
-**Components:**
-- **Short-term MA**: 10-period simple moving average
-- **Long-term MA**: 30-period simple moving average
-- **Signal MA**: 9-period signal line for confirmation
+It only trades while it is running. If the computer sleeps or the connection drops, stops are not watched. It catches up afterwards at the price it finds then, as a real bot would. It ignores prices more than two minutes old or from before the latest signal, and waits for a second reading before believing a jump of over 10%.
 
-**Logic:**
-1. **Buy Signal**: When short MA > long MA AND price > signal MA
-2. **Sell Signal**: When short MA < long MA AND price < signal MA
-3. **Position Sizing**: Based on available cash and risk limits
-4. **Confidence Scoring**: Calculated from MA spread and price deviation
+## How it fits together
 
-**Risk Features:**
-- Volatility-adjusted position sizing
-- Maximum position size limits (20% of portfolio)
-- Portfolio risk concentration checks
-- Drawdown monitoring and alerts
+| Folder | Job |
+|---|---|
+| `internal/engine` | the account: fills, costs and limits |
+| `internal/strategies` | prices in, wanted position out |
+| `internal/coinbase` | downloads prices and keeps them in `data/prices` |
+| `internal/backtest` | replays past prices through the engine |
+| `internal/paper` | feeds live prices to the same engine |
+| `internal/simulator` | made-up prices |
+| `internal/report` | measures a run |
 
-## Risk Management
+A test replays the same prices through both the backtester and the paper trader, with restarts, and requires identical trades.
 
-### Position-Level Risk Metrics
-- **VaR (Value at Risk)**: 95% confidence level risk calculation
-- **Expected Shortfall**: Average loss beyond VaR threshold
-- **Volatility**: Price movement standard deviation
-- **Beta**: Market correlation measure
-- **Max Drawdown**: Maximum peak-to-trough decline
-
-### Portfolio-Level Risk Controls
-- **Total Risk Limit**: Maximum 15% portfolio risk exposure
-- **Position Limits**: Maximum 20% in any single position
-- **Stop Loss**: 5% automatic position closure
-- **Take Profit**: 10% automatic position closure
-- **Trailing Stop**: 3% dynamic stop loss
-
-## Configuration
-
-### Strategy Configuration
-```go
-MaxPositionSize: 0.2        // 20% max position size
-MaxPortfolioRisk: 0.15      // 15% max portfolio risk
-StopLossPercent: 0.05       // 5% stop loss
-TakeProfitPercent: 0.1      // 10% take profit
-CommissionRate: 0.001       // 0.1% commission
+```bash
+go test -race ./...
+go run ./tools/hardcoded
 ```
 
-### Market Configuration
-- **Symbols**: AAPL, GOOGL, MSFT, TSLA, AMZN, NFLX, NVDA, META
-- **Base Prices**: Realistic starting prices
-- **Volatility**: Symbol-specific volatility levels
-- **Update Frequency**: 1-second price updates
-
-## Performance
-
-### System Performance
-- **Order Processing**: < 1ms latency
-- **Strategy Execution**: Every 5 seconds
-- **Risk Monitoring**: Every 10 seconds
-- **Portfolio Updates**: Every 1 second
-- **Concurrent Processing**: Multiple goroutines for high throughput
-
-### Memory Management
-- **Channel Buffering**: Prevents blocking on high-frequency updates
-- **Mutex Protection**: Thread-safe data access
-- **Efficient Data Structures**: Maps for O(1) symbol lookups
-- **Decimal Arithmetic**: Precise financial calculations
-
-## Monitoring and Logging
-
-### Logging Levels
-- **Debug**: Detailed execution traces and calculations
-- **Info**: General system status and portfolio updates
-- **Warn**: Risk threshold warnings and alerts
-- **Error**: System errors and execution failures
-
-### Metrics Tracked
-- Portfolio value and P&L
-- Position details and performance
-- Trade execution statistics
-- Risk metric calculations
-- Strategy performance indicators
-
-## Extending the System
-
-### Adding New Strategies
-
-1. Implement the Strategy interface:
-```go
-type Strategy interface {
-    ID() string
-    Name() string
-    Execute(ctx context.Context, portfolio *models.Portfolio, marketData map[string]*models.MarketData) (*models.AlgorithmResult, error)
-    ValidateOrder(order *models.Order, portfolio *models.Portfolio) error
-    CalculateRisk(order *models.Order, portfolio *models.Portfolio) (*models.RiskMetrics, error)
-    UpdateConfig(config *models.StrategyConfig) error
-    GetConfig() *models.StrategyConfig
-    IsEnabled() bool
-}
-```
-
-2. Register with the trading engine:
-```go
-strategy := NewYourStrategy(config)
-engine.AddStrategy(strategy)
-```
-
-### Adding New Risk Models
-
-1. Extend the RiskMetrics structure
-2. Implement calculation methods
-3. Add to strategy risk assessment
-4. Update monitoring systems
-
-### Market Data Integration
-
-1. Implement market data interface
-2. Connect to external data feeds
-3. Transform data to internal format
-4. Replace simulator with real data
-
-## Production Considerations
-
-### Scalability
-- Horizontal scaling with multiple engines
-- Database integration for persistence
-- Message queues for order routing
-- Load balancing for high-frequency trading
-
-### Reliability
-- Circuit breakers for risk protection
-- Graceful degradation on failures
-- Comprehensive error handling
-- Health monitoring and alerting
-
-### Security
-- API authentication and authorization
-- Encrypted data transmission
-- Audit logging for compliance
-- Input validation and sanitization
-
-## Contributing
-
-We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details.
-
-### Development Setup
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests for new functionality
-5. Submit a pull request
-
-### Code Style
-
-- Follow Go conventions and best practices
-- Use meaningful variable and function names
-- Add comments for complex logic
-- Ensure all tests pass
-- Update documentation as needed
+The second command fails on typed-in results, secrets and personal paths.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+Source-available, not open source. See [LICENSE](LICENSE).
 
-## Support
-
-- **Issues**: Report bugs and request features on GitHub
-- **Discussions**: Join community discussions
-- **Documentation**: Check the [docs/](docs/) directory
-- **Examples**: See the main.go file for usage examples
-
-## Roadmap
-
-See [docs/whats-next.md](docs/whats-next.md) for our development roadmap and future plans.
-
-## Acknowledgments
-
-- Built with Go and modern financial libraries
-- Inspired by professional trading systems
-- Designed for both educational and production use
-- Community-driven development
-
----
-
-**Disclaimer**: This software is for educational and research purposes. Use at your own risk. I am not responsible for any financial losses incurred through the use of this software.
+This is for research and education. A good backtest does not mean a strategy will make money.
