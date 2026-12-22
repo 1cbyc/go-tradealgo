@@ -224,6 +224,26 @@ func TestHoldSharesCashBetweenSymbols(t *testing.T) {
 	want(t, "equity", h.Equity(map[string]decimal.Decimal{"A": d("200"), "B": d("50")}), "1400")
 }
 
+func TestAFallInOneSymbolBlocksABuyInAnother(t *testing.T) {
+	cfg := free()
+	cfg.MaxPosition, cfg.MaxDrawdown = d("500"), d("0.2")
+	e := bought(t, cfg)
+	e.SetTarget("Y", true)
+	e.OnPrice("X", d("50"), noon) // the account is now down 25%
+	e.OnPrice("Y", d("10"), noon)
+	if e.State().Positions["Y"] != nil {
+		t.Error("bought after the drawdown limit was passed")
+	}
+}
+
+func TestHoldFollowsTheSmallestOrder(t *testing.T) {
+	cfg := free()
+	cfg.MinOrder, cfg.MaxPosition = d("50"), d("40")
+	h := NewHold(cfg.Cash)
+	h.Buy(cfg, "A", d("1"))
+	want(t, "cash", h.Cash, "1000")
+}
+
 func TestBadConfigIsRejected(t *testing.T) {
 	for name, change := range map[string]func(*Config){
 		"no cash":       func(c *Config) { c.Cash = d("0") },

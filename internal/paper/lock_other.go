@@ -1,8 +1,10 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package paper
 
-// Lock does nothing on systems without flock.
+import "errors"
+
+// Lock refuses, as nothing would stop two programs from trading the same run.
 func Lock(string) (release func() error, err error) {
-	return func() error { return nil }, nil
+	return nil, errors.New("paper trading is not supported on this system")
 }

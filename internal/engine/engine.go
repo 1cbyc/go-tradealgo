@@ -133,6 +133,7 @@ func (e *Engine) OnPrice(symbol string, price decimal.Decimal, at time.Time) {
 	if order, ok := e.state.Pending[symbol]; ok {
 		delete(e.state.Pending, symbol)
 		if order.Side == models.Buy {
+			e.Mark() // another symbol may have just used up the drawdown limit
 			e.buy(symbol, price, order.Reason, at)
 		} else {
 			e.sell(symbol, price, order.Reason, at)
@@ -291,6 +292,9 @@ func (h *Hold) Buy(cfg Config, symbol string, price decimal.Decimal) {
 	}
 	fill := price.Mul(one.Add(cfg.SlippageRate))
 	quantity := decimal.Max(cfg.affordable(h.Cash, fill), decimal.Zero)
+	if quantity.Mul(fill).LessThan(cfg.MinOrder) {
+		quantity = decimal.Zero
+	}
 	h.Quantities[symbol] = quantity
 	h.Cash = h.Cash.Sub(quantity.Mul(fill).Mul(one.Add(cfg.FeeRate)))
 }

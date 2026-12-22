@@ -39,6 +39,9 @@ Add -h after a command to see its flags.
 // maxMissing is the largest share of hours a backtest may lack.
 const maxMissing = 0.01
 
+// maxDays is far longer than any price history.
+const maxDays = 20_000
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -137,8 +140,8 @@ func runBacktest(ctx context.Context, args []string, out, errOut io.Writer) erro
 	if err := o.check(); err != nil {
 		return err
 	}
-	if *days < 1 {
-		return errors.New("-days must be at least 1")
+	if *days < 1 || *days > maxDays {
+		return fmt.Errorf("-days must be from 1 to %d", maxDays)
 	}
 	end := time.Now().UTC().Add(-time.Minute).Truncate(models.BarLength)
 	if *until != "" {
@@ -155,7 +158,7 @@ func runBacktest(ctx context.Context, args []string, out, errOut io.Writer) erro
 		return err
 	}
 	start := end.AddDate(0, 0, -*days)
-	first := start.Add(-time.Duration(strategy.Warmup()) * models.BarLength)
+	first := start.Add(-time.Duration(strategy.Warmup()+24) * models.BarLength) // a day of slack for hours without trades
 	market := coinbase.NewMarket(coinbase.NewClient(), filepath.Join(*data, "prices"))
 	all, err := market.Bars(ctx, *product, first, end)
 	if err != nil {
@@ -166,6 +169,9 @@ func runBacktest(ctx context.Context, args []string, out, errOut io.Writer) erro
 		split++
 	}
 	history, bars := all[:split], all[split:]
+	if len(history) < strategy.Warmup() {
+		return fmt.Errorf("%s has %d hours of prices before the test, the strategy needs %d", *product, len(history), strategy.Warmup())
+	}
 	expected := int(end.Sub(start) / models.BarLength)
 	missing := expected - len(bars)
 	if float64(missing) > float64(expected)*maxMissing {
@@ -188,8 +194,8 @@ func runSimulate(args []string, out, errOut io.Writer) error {
 	if err := o.check(); err != nil {
 		return err
 	}
-	if *days < 1 || !(*volatility >= 0 && *volatility < 1) {
-		return errors.New("-days must be at least 1 and -volatility a fraction below 1")
+	if *days < 1 || *days > maxDays || !(*volatility >= 0 && *volatility < 1) {
+		return fmt.Errorf("-days must be from 1 to %d and -volatility a fraction below 1", maxDays)
 	}
 	strategy, err := strategies.New(o.strategy)
 	if err != nil {
@@ -226,6 +232,9 @@ func runPaper(ctx context.Context, args []string, out, errOut io.Writer) (err er
 	}
 	if err := o.check(); err != nil {
 		return err
+	}
+	if *duration < 0 {
+		return errors.New("-duration cannot be negative")
 	}
 	if *every < time.Second {
 		return errors.New("-every must be at least 1s")

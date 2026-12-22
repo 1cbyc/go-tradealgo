@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -160,7 +161,14 @@ func TestOldAndImpossiblePricesAreIgnored(t *testing.T) {
 
 	m.age = 5 * time.Minute
 	if r.Step(context.Background()) == nil {
+		t.Error("an old price was not reported")
+	}
+	if !r.state.Engine.Prices["X"].Equal(before) {
 		t.Error("an old price was used")
+	}
+	m.age = -5 * time.Minute
+	if r.Step(context.Background()) == nil {
+		t.Error("a price from the future was used")
 	}
 	m.age = 0
 
@@ -201,7 +209,7 @@ func TestOnlyOneProgramCanTradeARun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := Lock(path); err == nil {
-		t.Skip("this system has no file locks")
+		t.Fatal("two programs could trade the same run")
 	}
 	if err := release(); err != nil {
 		t.Fatal(err)
@@ -211,4 +219,42 @@ func TestOnlyOneProgramCanTradeARun(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = again()
+}
+
+func TestASignalNeverFillsAtAnOlderPrice(t *testing.T) {
+	m := newReplay(200)
+	r := open(t, filepath.Join(t.TempDir(), "run.json"), m, testConfig())
+	step(t, r)
+	before := r.state.Engine.Prices["X"]
+	m.clock = m.clock.Add(time.Hour)
+	m.age = 40 * time.Second // the clock is 20 seconds past the hour
+	if r.Step(context.Background()) == nil || !r.state.Engine.Prices["X"].Equal(before) {
+		t.Error("a price from before the latest bar closed was used")
+	}
+}
+
+func TestDamagedRunsAreRefused(t *testing.T) {
+	for _, text := range []string{"{", "{}", `{"engine":{},"hold":{},"last_bar":{}}`} {
+		path := filepath.Join(t.TempDir(), "run.json")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil || errors.Is(err, ErrNoRun) {
+			t.Errorf("%s: got %v", text, err)
+		}
+	}
+}
+
+func TestReportDoesNotCountTheLatestSampleTwice(t *testing.T) {
+	m := newReplay(200)
+	r := open(t, filepath.Join(t.TempDir(), "run.json"), m, testConfig())
+	step(t, r)
+	if got := len(r.state.allSamples()); got != 1 {
+		t.Errorf("%d samples, want 1", got)
+	}
+	m.clock = m.clock.Add(time.Minute)
+	step(t, r)
+	if got := len(r.state.allSamples()); got != 2 {
+		t.Errorf("%d samples, want 2", got)
+	}
 }

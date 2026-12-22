@@ -23,10 +23,16 @@ type Settings struct {
 	Entry float64 `json:"entry,omitempty"`
 }
 
+// maxWindow is over eleven years of hours.
+const maxWindow = 100_000
+
 // Names lists every strategy New accepts.
 var Names = []string{"sma", "ema", "reversion"}
 
 func New(s Settings) (Strategy, error) {
+	if s.Long > maxWindow {
+		return nil, fmt.Errorf("the long window can be at most %d hours, got %d", maxWindow, s.Long)
+	}
 	switch s.Name {
 	case "sma", "ema":
 		if s.Short < 1 || s.Short >= s.Long {
@@ -104,7 +110,8 @@ func (r *reversion) Update(price float64) bool {
 	mean := r.prices.mean(r.prices.size)
 	deviation := r.prices.deviation(mean)
 	if deviation == 0 {
-		return r.long
+		r.long = false // a flat price is at its average
+		return false
 	}
 	switch score := (price - mean) / deviation; {
 	case score <= -r.entry:

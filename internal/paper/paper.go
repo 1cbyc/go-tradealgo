@@ -19,8 +19,10 @@ const (
 	settle = 15 * time.Second
 	// maxQuoteAge is how old a price can be and still be traded on.
 	maxQuoteAge = 2 * time.Minute
-	saveEvery   = time.Minute
-	statusEvery = time.Hour
+	// maxClockError is how far ahead of this computer's clock a price can be.
+	maxClockError = time.Minute
+	saveEvery     = time.Minute
+	statusEvery   = time.Hour
 )
 
 // maxJump is the largest move between two readings that is believed at once.
@@ -194,6 +196,11 @@ func (r *Runner) readQuote(ctx context.Context, product string) error {
 	}
 	if age := r.now().Sub(quote.Time); age > maxQuoteAge {
 		return fmt.Errorf("%s price is %s old, ignoring it", product, age.Round(time.Second))
+	} else if age < -maxClockError {
+		return fmt.Errorf("%s price is %s ahead of this computer's clock, ignoring it", product, -age.Round(time.Second))
+	}
+	if closed := r.state.LastBar[product].Add(models.BarLength); quote.Time.Before(closed) {
+		return fmt.Errorf("%s has not traded since the latest bar closed, waiting", product)
 	}
 	if last, ok := r.state.Engine.Prices[product]; ok && jumped(last, quote.Price) {
 		doubted, seen := r.doubted[product]

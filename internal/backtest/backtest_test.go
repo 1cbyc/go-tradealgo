@@ -138,6 +138,9 @@ func TestDifferentPricesGiveDifferentResults(t *testing.T) {
 			"return": r.Return, "buy and hold": r.Benchmark, "drawdown": r.MaxDrawdown, "sharpe": r.Sharpe,
 			"fees": r.Fees.InexactFloat64(), "closed profit": r.Realized.InexactFloat64(),
 		} {
+			if math.IsNaN(value) {
+				t.Errorf("%s could not be measured", name)
+			}
 			if seen[name] == nil {
 				seen[name] = map[float64]bool{}
 			}

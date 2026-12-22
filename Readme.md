@@ -40,7 +40,7 @@ To add one, implement `Strategy` in `internal/strategies` and add it to `New`.
 
 ## What it assumes
 
-- An order fills at the next price, never the price that produced the signal.
+- A strategy's order fills at the next price, never the price that produced the signal. In a backtest, a stop or profit target fills at its own level, or at the bar's opening price if that is already past it.
 - Every fill pays a 0.1% fee and 0.05% slippage. Real costs depend on the exchange and account.
 - It starts with $10,000 and puts at most $5,000 into one position.
 - Buy and hold is measured with the same size limit and costs.
@@ -56,13 +56,13 @@ To add one, implement `Strategy` in `internal/strategies` and add it to `New`.
 | `-take-profit` | off | sells this far above the buy price |
 | `-trailing-stop` | off | sells this far below the highest price since the buy |
 
-Limits only ever block buys. After a stop, the strategy has to give a new signal before it buys again.
+The daily limit only blocks buys. The other four close positions, and no limit can block a sale. After a stop, the strategy has to give a new signal before it buys again.
 
 ## Paper trading
 
 The run is saved to `data/paper.json`, so stopping and starting carries on where it left off. Settings are fixed for a run. To try others, use another `-state` file.
 
-It only trades while it is running. If the computer sleeps or the connection drops, stops are not watched. It catches up afterwards at the price it finds then, as a real bot would. It ignores prices more than two minutes old, and waits for a second reading before believing a jump of over 10%.
+It only trades while it is running. If the computer sleeps or the connection drops, stops are not watched. It catches up afterwards at the price it finds then, as a real bot would. It ignores prices more than two minutes old or from before the latest signal, and waits for a second reading before believing a jump of over 10%.
 
 ## How it fits together
 

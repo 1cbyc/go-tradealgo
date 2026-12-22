@@ -2,6 +2,7 @@ package simulator
 
 import (
 	"math"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -14,7 +15,7 @@ func TestBarsAreRepeatableAndValid(t *testing.T) {
 		if err := a[i].Validate(); err != nil {
 			t.Fatal(err)
 		}
-		if !a[i].Close.Equal(b[i].Close) {
+		if !reflect.DeepEqual(a[i], b[i]) {
 			t.Fatal("the same seed gave different prices")
 		}
 		move := math.Log(a[i].Close.InexactFloat64() / a[i].Open.InexactFloat64())
@@ -25,5 +26,16 @@ func TestBarsAreRepeatableAndValid(t *testing.T) {
 	}
 	if typical := math.Sqrt(sum / float64(len(a))); math.Abs(typical-0.01) > 0.001 {
 		t.Errorf("typical move is %.4f, want about 0.01", typical)
+	}
+}
+
+func TestAWildMarketNeverReachesZero(t *testing.T) {
+	for _, bar := range Bars(time.Now(), 20_000, 100, 0.9, 1) {
+		if err := bar.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if bar.Start.Location() != time.UTC {
+			t.Fatal("bars are not in UTC")
+		}
 	}
 }

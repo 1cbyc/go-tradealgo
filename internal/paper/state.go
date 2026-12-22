@@ -50,10 +50,29 @@ func Load(path string) (*State, error) {
 	if err := json.Unmarshal(data, state); err != nil {
 		return nil, fmt.Errorf("%s is damaged: %w", path, err)
 	}
-	if state.Engine == nil || state.Hold == nil || state.LastBar == nil {
-		return nil, fmt.Errorf("%s is not a paper trading run", path)
+	if !state.complete() {
+		return nil, fmt.Errorf("%s is damaged or is not a paper trading run", path)
 	}
 	return state, nil
+}
+
+func (s *State) complete() bool {
+	e, h := s.Engine, s.Hold
+	if e == nil || h == nil || h.Quantities == nil || s.LastBar == nil || s.HistoryStart.IsZero() || len(s.Config.Products) == 0 ||
+		e.Positions == nil || e.Pending == nil || e.Targets == nil || e.Prices == nil {
+		return false
+	}
+	for _, product := range s.Config.Products {
+		if s.LastBar[product].IsZero() {
+			return false
+		}
+	}
+	for symbol, p := range e.Positions {
+		if p == nil || !e.Prices[symbol].IsPositive() {
+			return false
+		}
+	}
+	return true
 }
 
 // save replaces the file in one step, so a crash cannot leave half of it.
@@ -88,7 +107,14 @@ func (s *State) Report() (report.Report, bool) {
 	if len(s.Samples) == 0 {
 		return report.Report{}, false
 	}
-	now := models.Sample{Time: s.UpdatedAt, Equity: s.Engine.Equity(), Benchmark: s.Hold.Equity(s.Engine.Prices)}
-	samples := append(append([]models.Sample{}, s.Samples...), now)
-	return report.New(s.Config.Engine.Cash, s.Engine, samples), true
+	return report.New(s.Config.Engine.Cash, s.Engine, s.allSamples()), true
+}
+
+// allSamples adds the latest account value to the hourly ones.
+func (s *State) allSamples() []models.Sample {
+	samples := append([]models.Sample{}, s.Samples...)
+	if n := len(samples); n > 0 && !s.UpdatedAt.After(samples[n-1].Time) {
+		return samples
+	}
+	return append(samples, models.Sample{Time: s.UpdatedAt, Equity: s.Engine.Equity(), Benchmark: s.Hold.Equity(s.Engine.Prices)})
 }

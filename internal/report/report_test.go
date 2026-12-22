@@ -32,8 +32,17 @@ func TestReturnAndDrawdownStartFromTheCash(t *testing.T) {
 
 func TestSharpeMatchesAHandCalculation(t *testing.T) {
 	// Returns are 0 and 10%: mean 0.05, sample deviation 0.0707.
-	if got, want := sharpe([]float64{100, 100, 110}), math.Sqrt(0.5)*math.Sqrt(8760); math.Abs(got-want) > 1e-6 {
+	if got, want := sharpe(samples(100, 100, 110)), math.Sqrt(0.5)*math.Sqrt(8760); math.Abs(got-want) > 1e-6 {
 		t.Errorf("got %f, want %f", got, want)
+	}
+}
+
+func TestSharpeAllowsForGaps(t *testing.T) {
+	// Over one hour then four: 1% and 4% is the same steady rate, so no risk.
+	steady := samples(10000, 10100, 10504)
+	steady[2].Time = steady[1].Time.Add(4 * time.Hour)
+	if got := sharpe(steady); !math.IsNaN(got) && got < 1e6 {
+		t.Errorf("a steady rate gives %f, want next to no risk", got)
 	}
 }
 

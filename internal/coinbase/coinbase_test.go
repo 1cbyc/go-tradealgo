@@ -106,13 +106,26 @@ func TestProductNamesCannotEscapeTheFolder(t *testing.T) {
 }
 
 func TestDamagedFileIsReported(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "BTC-USD-1h.csv")
-	if err := os.WriteFile(path, []byte("time,low,high,open,close,volume\n1,2,3\n"), 0o644); err != nil {
-		t.Fatal(err)
+	for _, text := range []string{
+		"time,low,high,open,close,volume\n1,2,3\n",
+		"1735689600,9,12,10,11.5,3.25\n1735693200,9,12,10,11.5,3.25\n",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "BTC-USD-1h.csv"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		requests := 0
+		if _, err := NewMarket(server(t, &requests), dir).Bars(context.Background(), "BTC-USD", midnight, midnight.Add(time.Hour)); err == nil {
+			t.Errorf("accepted %q", text)
+		}
 	}
+}
+
+func TestUnfinishedBarsAreNeverSaved(t *testing.T) {
 	requests := 0
-	if _, err := NewMarket(server(t, &requests), dir).Bars(context.Background(), "BTC-USD", midnight, midnight.Add(time.Hour)); err == nil {
-		t.Error("a damaged file was accepted")
+	market := NewMarket(server(t, &requests), t.TempDir())
+	now := time.Now().UTC().Truncate(time.Hour)
+	if _, err := market.Bars(context.Background(), "BTC-USD", now.Add(-time.Hour), now.Add(time.Hour)); err == nil || requests != 0 {
+		t.Errorf("got %v after %d requests", err, requests)
 	}
 }

@@ -34,6 +34,9 @@ func TestBadInputIsRefused(t *testing.T) {
 		{"backtest", "-until", "yesterday"},
 		{"paper", "-products", "btc"},
 		{"paper", "-every", "1ms"},
+		{"paper", "-duration", "-1s"},
+		{"simulate", "-long", "9000000000000000000"},
+		{"simulate", "-days", "9000000000000000000"},
 		{"status", "-state", missing},
 	} {
 		if err := run(context.Background(), args, io.Discard, io.Discard); err == nil {

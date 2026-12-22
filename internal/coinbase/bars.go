@@ -8,11 +8,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/1cbyc/trade-algo-go/internal/models"
 )
+
+var header = []string{"time", "low", "high", "open", "close", "volume"}
 
 // Market is a Client that keeps the bars it downloads in dir, so later runs
 // only fetch new hours.
@@ -28,6 +31,9 @@ func NewMarket(client *Client, dir string) *Market { return &Market{Client: clie
 func (m *Market) Bars(ctx context.Context, product string, start, end time.Time) ([]models.Bar, error) {
 	if err := CheckProduct(product); err != nil {
 		return nil, err
+	}
+	if end.After(time.Now()) {
+		return nil, fmt.Errorf("cannot read bars up to %s, which has not happened yet", end.Format(time.RFC3339))
 	}
 	path := filepath.Join(m.dir, product+"-1h.csv")
 	saved, err := readBars(path)
@@ -84,6 +90,9 @@ func readBars(path string) ([]models.Bar, error) {
 	var bars []models.Bar
 	for i, row := range rows {
 		if i == 0 {
+			if !slices.Equal(row, header) {
+				return nil, errors.New("line 1 is not the expected header")
+			}
 			continue
 		}
 		bar, err := parseRow(row)
@@ -108,7 +117,7 @@ func writeBars(path string, bars []models.Bar) error {
 	}
 	defer os.Remove(file.Name())
 	w := csv.NewWriter(file)
-	rows := [][]string{{"time", "low", "high", "open", "close", "volume"}}
+	rows := [][]string{header}
 	for _, b := range bars {
 		rows = append(rows, []string{
 			strconv.FormatInt(b.Start.Unix(), 10),

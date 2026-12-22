@@ -14,7 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const barsPerYear = 365 * 24
+const year = 365 * 24 * time.Hour
 
 type Report struct {
 	Start, End    time.Time
@@ -64,7 +64,7 @@ func New(cash decimal.Decimal, state *engine.State, samples []models.Sample) Rep
 		equity[i], hold[i] = s.Equity.InexactFloat64(), s.Benchmark.InexactFloat64()
 	}
 	begin := cash.InexactFloat64()
-	r.MaxDrawdown, r.HoldDrawdown, r.Sharpe = drawdown(begin, equity), drawdown(begin, hold), sharpe(equity)
+	r.MaxDrawdown, r.HoldDrawdown, r.Sharpe = drawdown(begin, equity), drawdown(begin, hold), sharpe(samples)
 	return r
 }
 
@@ -83,27 +83,34 @@ func drawdown(begin float64, values []float64) float64 {
 }
 
 // sharpe is the yearly return per unit of risk, with no risk-free rate taken off.
-func sharpe(equity []float64) float64 {
-	if len(equity) < 3 {
+// Each return counts for the time it covers, so gaps do not distort it.
+func sharpe(samples []models.Sample) float64 {
+	type move struct{ change, years float64 }
+	var moves []move
+	total, years := 0.0, 0.0
+	for i := 1; i < len(samples); i++ {
+		before, after := samples[i-1], samples[i]
+		m := move{change(before.Equity, after.Equity), float64(after.Time.Sub(before.Time)) / float64(year)}
+		if m.years <= 0 {
+			continue
+		}
+		moves = append(moves, m)
+		total += m.change
+		years += m.years
+	}
+	if len(moves) < 2 {
 		return math.NaN()
 	}
-	returns := make([]float64, 0, len(equity)-1)
-	mean := 0.0
-	for i := 1; i < len(equity); i++ {
-		r := equity[i]/equity[i-1] - 1
-		returns = append(returns, r)
-		mean += r
+	yearly, variance := total/years, 0.0
+	for _, m := range moves {
+		surprise := m.change - yearly*m.years
+		variance += surprise * surprise / m.years
 	}
-	mean /= float64(len(returns))
-	variance := 0.0
-	for _, r := range returns {
-		variance += (r - mean) * (r - mean)
-	}
-	deviation := math.Sqrt(variance / float64(len(returns)-1))
+	deviation := math.Sqrt(variance / float64(len(moves)-1))
 	if !(deviation > 0) {
 		return math.NaN()
 	}
-	return mean / deviation * math.Sqrt(barsPerYear)
+	return yearly / deviation
 }
 
 func (r Report) Write(w io.Writer) error {

@@ -44,6 +44,10 @@ func TestReversionIgnoresAFlatMarket(t *testing.T) {
 	check(t, feed(t, Settings{Name: "reversion", Long: 2, Entry: 1}, 5, 5, 5), false, false, false)
 }
 
+func TestReversionSellsWhenThePriceGoesFlat(t *testing.T) {
+	check(t, feed(t, Settings{Name: "reversion", Long: 3, Entry: 1}, 10, 10, 8, 8, 8), false, false, true, true, false)
+}
+
 func TestBadSettingsAreRejected(t *testing.T) {
 	for _, s := range []Settings{
 		{Name: "magic", Short: 1, Long: 2},
@@ -51,6 +55,7 @@ func TestBadSettingsAreRejected(t *testing.T) {
 		{Name: "ema", Short: 3, Long: 3},
 		{Name: "reversion", Long: 1, Entry: 1},
 		{Name: "reversion", Long: 5},
+		{Name: "sma", Short: 1, Long: maxWindow + 1},
 	} {
 		if _, err := New(s); err == nil {
 			t.Errorf("%+v was accepted", s)

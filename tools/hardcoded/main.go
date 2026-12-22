@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"os"
@@ -46,8 +47,12 @@ var (
 	// resultName matches names such as totalReturn, MaxDrawdown and win_rate.
 	resultName = regexp.MustCompile(`(?i)^(?:final_?|total_?|starting_?)?(?:equity|returns?|return_?percent(?:age)?|benchmark(?:_?return)?` +
 		`|(?:max_?|hold_?)?drawdown|sharpe(?:_?ratio)?|wins|win_?rate|profit|pnl|(?:un)?realized(?:_?pnl)?|trades|trade_?count|fees)$`)
+	// loose finds secrets without quotes, as in .env and YAML files. In Go code
+	// the same shape is an ordinary variable.
+	loose = rule{"secret", regexp.MustCompile(
+		`(?i)^\s*(?:export\s+|-\s+)?["']?[\w-]*(?:api_?key|api_?secret|secret_?key|access_?token|passphrase|password|passwd)["']?\s*[:=]\s*[a-z0-9][\w+/=.-]{7,}\s*(?:#.*)?$`)}
 	dollars = regexp.MustCompile(`\$\d`)
-	nonzero = regexp.MustCompile(`^[-+]?\$?[\d.,_]*[1-9][\d.,_]*%?$`)
+	nonzero = regexp.MustCompile(`^[-+]?\$?[\d.,_]*[1-9][\d.,_]*%?$`) // a number written as text
 )
 
 func main() {
@@ -96,22 +101,28 @@ func scan(name string, contents []byte) ([]problem, error) {
 	if bytes.IndexByte(contents, 0) >= 0 || !utf8.Valid(contents) {
 		return problems, nil
 	}
+	code := strings.HasSuffix(name, ".go")
+	rules := everywhere
+	if !code {
+		rules = append(rules[:len(rules):len(rules)], loose)
+	}
 	for i, line := range strings.Split(string(contents), "\n") {
-		for _, r := range everywhere {
+		for _, r := range rules {
 			if r.pattern.MatchString(line) {
 				problems = append(problems, problem{i + 1, r.what})
 			}
 		}
 	}
-	if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+	if !code || strings.HasSuffix(name, "_test.go") {
 		return problems, nil
 	}
 	results, err := typedResults(name, contents)
 	return append(problems, results...), err
 }
 
-// typedResults reads Go code and reports results that are given a fixed value.
-// Tests are left out, as they have to state the answers they expect.
+// typedResults reads Go code and reports results that are given a fixed value,
+// and secrets joined together from pieces. Tests are left out, as they have to
+// state the answers they expect.
 func typedResults(name string, contents []byte) ([]problem, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, name, contents, 0)
@@ -122,8 +133,20 @@ func typedResults(name string, contents []byte) ([]problem, error) {
 	report := func(at ast.Node, what string) {
 		problems = append(problems, problem{files.Position(at.Pos()).Line, what})
 	}
-	compare := func(target, value ast.Expr) {
-		if resultName.MatchString(nameOf(target)) && isFixed(value) {
+	known := constants{}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if d, ok := n.(*ast.GenDecl); ok && d.Tok == token.CONST {
+			for _, spec := range d.Specs {
+				spec := spec.(*ast.ValueSpec)
+				for i, v := range spec.Values {
+					known[spec.Names[i].Name] = v
+				}
+			}
+		}
+		return true
+	})
+	compare := func(name string, value ast.Expr) {
+		if resultName.MatchString(name) && known.fixed(value) {
 			report(value, "result typed in instead of computed")
 		}
 	}
@@ -132,17 +155,40 @@ func typedResults(name string, contents []byte) ([]problem, error) {
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {
 				for i := range n.Lhs {
-					compare(n.Lhs[i], n.Rhs[i])
+					compare(nameOf(n.Lhs[i]), n.Rhs[i])
 				}
 			}
 		case *ast.ValueSpec:
 			for i, v := range n.Values {
 				if i < len(n.Names) {
-					compare(n.Names[i], v)
+					compare(n.Names[i].Name, v)
 				}
 			}
 		case *ast.KeyValueExpr:
-			compare(n.Key, n.Value)
+			compare(nameOf(n.Key), n.Value)
+		case *ast.FuncDecl:
+			if n.Body != nil {
+				ast.Inspect(n.Body, func(inner ast.Node) bool {
+					switch inner := inner.(type) {
+					case *ast.FuncLit:
+						return false // its returns are its own
+					case *ast.ReturnStmt:
+						for _, v := range inner.Results {
+							compare(n.Name.Name, v)
+						}
+					}
+					return true
+				})
+			}
+		case *ast.BinaryExpr:
+			if joined := known.value(n, 0); joined.Kind() == constant.String {
+				for _, r := range everywhere {
+					if r.pattern.MatchString(constant.StringVal(joined)) {
+						report(n, r.what)
+					}
+				}
+				return false
+			}
 		case *ast.BasicLit:
 			if n.Kind == token.STRING && dollars.MatchString(n.Value) {
 				report(n, "dollar amount typed into the output")
@@ -160,7 +206,10 @@ func nameOf(e ast.Expr) string {
 	case *ast.SelectorExpr:
 		return e.Sel.Name
 	case *ast.IndexExpr:
-		return nameOf(e.Index)
+		if key, ok := e.Index.(*ast.BasicLit); ok && key.Kind == token.STRING {
+			return nameOf(key)
+		}
+		return nameOf(e.X)
 	case *ast.BasicLit:
 		if text, err := strconv.Unquote(e.Value); err == nil {
 			return text
@@ -169,24 +218,60 @@ func nameOf(e ast.Expr) string {
 	return ""
 }
 
-// isFixed is true for a number other than zero, on its own or inside a
-// conversion such as decimal.NewFromInt(5). Zero is a fair starting value.
-func isFixed(e ast.Expr) bool {
-	switch e := e.(type) {
-	case *ast.BasicLit:
-		text := e.Value
-		if e.Kind == token.STRING {
-			text, _ = strconv.Unquote(text)
-		}
-		return nonzero.MatchString(text)
-	case *ast.UnaryExpr:
-		return isFixed(e.X)
-	case *ast.ParenExpr:
-		return isFixed(e.X)
-	case *ast.CallExpr:
-		name := nameOf(e.Fun)
-		conversion := strings.HasPrefix(name, "NewFrom") || name == "RequireFromString" || strings.HasPrefix(name, "float") || strings.HasPrefix(name, "int")
-		return conversion && len(e.Args) > 0 && isFixed(e.Args[0])
+// constants are the ones declared in a file, by name.
+type constants map[string]ast.Expr
+
+// fixed is true for a number other than zero. Zero is a fair starting value.
+func (c constants) fixed(e ast.Expr) bool {
+	switch v := c.value(e, 0); v.Kind() {
+	case constant.Int, constant.Float:
+		return constant.Sign(v) != 0
+	case constant.String:
+		return nonzero.MatchString(constant.StringVal(v))
 	}
 	return false
+}
+
+// value works out an expression made only of constants, or gives Unknown.
+func (c constants) value(e ast.Expr, depth int) constant.Value {
+	unknown := constant.MakeUnknown()
+	if depth > 100 {
+		return unknown // constants that refer to each other do not compile anyway
+	}
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		return constant.MakeFromLiteral(e.Value, e.Kind, 0)
+	case *ast.Ident:
+		if declared, ok := c[e.Name]; ok {
+			return c.value(declared, depth+1)
+		}
+	case *ast.ParenExpr:
+		return c.value(e.X, depth+1)
+	case *ast.UnaryExpr:
+		if v := c.value(e.X, depth+1); isNumber(v) && (e.Op == token.SUB || e.Op == token.ADD) {
+			return constant.UnaryOp(e.Op, v, 0)
+		}
+	case *ast.BinaryExpr:
+		x, y := c.value(e.X, depth+1), c.value(e.Y, depth+1)
+		if e.Op == token.ADD && x.Kind() == constant.String && y.Kind() == constant.String {
+			return constant.BinaryOp(x, e.Op, y)
+		}
+		if !isNumber(x) || !isNumber(y) || e.Op == token.QUO && constant.Sign(y) == 0 {
+			return unknown
+		}
+		switch e.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO:
+			return constant.BinaryOp(x, e.Op, y)
+		}
+	case *ast.CallExpr:
+		name := nameOf(e.Fun)
+		if len(e.Args) > 0 && (strings.HasPrefix(name, "NewFrom") || name == "RequireFromString" || strings.HasPrefix(name, "float") || strings.HasPrefix(name, "int")) {
+			return c.value(e.Args[0], depth+1)
+		}
+	}
+	return unknown
+}
+
+func isNumber(v constant.Value) bool {
+	return v.Kind() == constant.Int || v.Kind() == constant.Float
 }
