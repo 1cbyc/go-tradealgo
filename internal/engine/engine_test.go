@@ -35,7 +35,6 @@ func want(t *testing.T, name string, got decimal.Decimal, expected string) {
 	}
 }
 
-// bought returns an engine holding 10 units bought at 100.
 func bought(t *testing.T, cfg Config) *Engine {
 	t.Helper()
 	e := start(t, cfg)
@@ -71,12 +70,12 @@ func TestCostsAndProfitReconcile(t *testing.T) {
 	cfg := free()
 	cfg.MaxPosition, cfg.FeeRate, cfg.SlippageRate = d("505"), d("0.01"), d("0.01")
 	e := bought(t, cfg)
-	want(t, "cash after buy", e.State().Cash, "489.95") // 5 at 101, plus a 5.05 fee
+	want(t, "cash after buy", e.State().Cash, "489.95")
 	e.SetTarget("X", false)
 	e.OnPrice("X", d("200"), noon)
 	sell := lastTrade(t, e)
 	want(t, "sell price", sell.Price, "198")
-	want(t, "profit", sell.PnL, "470.05") // 990 - 9.90 - 510.05
+	want(t, "profit", sell.PnL, "470.05")
 	want(t, "cash", e.State().Cash, "1470.05")
 	want(t, "cash less start", e.State().Cash.Sub(cfg.Cash), e.State().RealizedPnL.String())
 	want(t, "fees", e.State().Fees, "14.95")
@@ -229,7 +228,7 @@ func TestAFallInOneSymbolBlocksABuyInAnother(t *testing.T) {
 	cfg.MaxPosition, cfg.MaxDrawdown = d("500"), d("0.2")
 	e := bought(t, cfg)
 	e.SetTarget("Y", true)
-	e.OnPrice("X", d("50"), noon) // the account is now down 25%
+	e.OnPrice("X", d("50"), noon)
 	e.OnPrice("Y", d("10"), noon)
 	if e.State().Positions["Y"] != nil {
 		t.Error("bought after the drawdown limit was passed")

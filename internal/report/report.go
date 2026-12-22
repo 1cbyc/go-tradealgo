@@ -1,5 +1,3 @@
-// Package report measures a run. Every figure comes from its trades and its
-// account values.
 package report
 
 import (
@@ -28,14 +26,13 @@ type Report struct {
 	Benchmark     float64
 	MaxDrawdown   float64
 	HoldDrawdown  float64
-	Sharpe        float64 // NaN when there is too little to measure
+	Sharpe        float64
 	Trades        int
 	Closed, Wins  int
 	Halted        bool
 	OpenPositions int
 }
 
-// New needs at least one sample. The samples are the hourly account values.
 func New(cash decimal.Decimal, state *engine.State, samples []models.Sample) Report {
 	last := samples[len(samples)-1]
 	r := Report{
@@ -72,7 +69,6 @@ func change(from, to decimal.Decimal) float64 {
 	return to.Div(from).InexactFloat64() - 1
 }
 
-// drawdown is the largest fall from a peak, counting the starting cash as one.
 func drawdown(begin float64, values []float64) float64 {
 	peak, worst := begin, 0.0
 	for _, v := range values {
@@ -82,8 +78,6 @@ func drawdown(begin float64, values []float64) float64 {
 	return worst
 }
 
-// sharpe is the yearly return per unit of risk, with no risk-free rate taken off.
-// Each return counts for the time it covers, so gaps do not distort it.
 func sharpe(samples []models.Sample) float64 {
 	type move struct{ change, years float64 }
 	var moves []move

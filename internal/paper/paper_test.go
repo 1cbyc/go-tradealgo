@@ -24,8 +24,6 @@ var (
 	day   = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// replay is a market that plays back bars as its clock moves. The price at any
-// moment is the opening price of the current hour, as in a backtest.
 type replay struct {
 	bars  []models.Bar
 	clock time.Time
@@ -73,7 +71,7 @@ func testConfig() Config {
 	}
 }
 
-const warm = 44 // the long window plus a day of slack
+const warm = 44
 
 func newReplay(count int) *replay {
 	return &replay{bars: simulator.Bars(day, count, 100, 0.01, 11), clock: day.Add(warm*time.Hour + 20*time.Second)}
@@ -227,7 +225,7 @@ func TestASignalNeverFillsAtAnOlderPrice(t *testing.T) {
 	step(t, r)
 	before := r.state.Engine.Prices["X"]
 	m.clock = m.clock.Add(time.Hour)
-	m.age = 40 * time.Second // the clock is 20 seconds past the hour
+	m.age = 40 * time.Second
 	if r.Step(context.Background()) == nil || !r.state.Engine.Prices["X"].Equal(before) {
 		t.Error("a price from before the latest bar closed was used")
 	}

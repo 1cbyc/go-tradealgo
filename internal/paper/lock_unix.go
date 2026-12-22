@@ -10,8 +10,6 @@ import (
 	"syscall"
 )
 
-// Lock stops two programs from trading the same run. The system drops the lock
-// when the program ends, even after a crash.
 func Lock(path string) (release func() error, err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err

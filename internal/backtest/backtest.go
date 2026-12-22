@@ -1,4 +1,3 @@
-// Package backtest replays past bars through the engine.
 package backtest
 
 import (
@@ -18,8 +17,6 @@ type Result struct {
 	Report  report.Report
 }
 
-// Run trades bars with a strategy that has already seen history. History ends
-// where bars begin and is only used to prepare the strategy.
 func Run(cfg engine.Config, symbol string, strategy strategies.Strategy, history, bars []models.Bar, log *slog.Logger) (Result, error) {
 	if len(bars) == 0 {
 		return Result{}, errors.New("no bars to test on")

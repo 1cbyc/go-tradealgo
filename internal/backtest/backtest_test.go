@@ -51,7 +51,6 @@ func TestARiseThenAFallBuysThenSells(t *testing.T) {
 	if len(r.State.Trades) != 2 {
 		t.Fatalf("got %d trades, want a buy and a sell", len(r.State.Trades))
 	}
-	// The rise shows at 110 and fills at 125. The fall shows at 140 and fills at 120.
 	if buy, sell := r.State.Trades[0], r.State.Trades[1]; buy.Price.String() != "125" || sell.Price.String() != "120" {
 		t.Errorf("filled at %s and %s, want 125 and 120", buy.Price, sell.Price)
 	}

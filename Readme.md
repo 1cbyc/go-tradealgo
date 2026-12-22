@@ -12,11 +12,15 @@ You need Go 1.26 or newer.
 git clone https://github.com/1cbyc/go-tradealgo.git
 cd go-tradealgo
 
-go run . backtest                      # a year of hourly BTC-USD prices
-go run . paper                         # trade live prices until ctrl+c
-go run . status                        # how the paper run is doing
-go run . simulate                      # made-up prices, no network
+go run . backtest
 ```
+
+| Command | What it does |
+|---|---|
+| `backtest` | tests a strategy on a year of hourly BTC-USD prices |
+| `paper` | trades live prices until you press ctrl+c |
+| `status` | shows how the paper run is doing |
+| `simulate` | uses made-up prices, without a network |
 
 Add `-h` after a command to see every flag. Some examples:
 
@@ -80,8 +84,10 @@ A test replays the same prices through both the backtester and the paper trader,
 
 ```bash
 go test -race ./...
-go run ./tools/hardcoded   # no typed-in results, secrets or personal paths
+go run ./tools/hardcoded
 ```
+
+The second command fails on typed-in results, secrets and personal paths.
 
 ## License
 

@@ -1,4 +1,3 @@
-// Package models holds the types shared by every part of the program.
 package models
 
 import (
@@ -8,10 +7,8 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// BarLength is the length of every price bar.
 const BarLength = time.Hour
 
-// Bar is one hour of prices. Start is when the hour began, in UTC.
 type Bar struct {
 	Start  time.Time
 	Open   decimal.Decimal
@@ -33,7 +30,6 @@ func (b Bar) Validate() error {
 	return nil
 }
 
-// Quote is the latest traded price.
 type Quote struct {
 	Price decimal.Decimal
 	Time  time.Time
@@ -52,23 +48,19 @@ type Trade struct {
 	Quantity decimal.Decimal `json:"quantity"`
 	Price    decimal.Decimal `json:"price"`
 	Fee      decimal.Decimal `json:"fee"`
-	// PnL is set on sells and includes the fees of both the buy and the sell.
-	PnL    decimal.Decimal `json:"pnl"`
-	Reason string          `json:"reason"`
-	Time   time.Time       `json:"time"`
+	PnL      decimal.Decimal `json:"pnl"`
+	Reason   string          `json:"reason"`
+	Time     time.Time       `json:"time"`
 }
 
 type Position struct {
 	Quantity decimal.Decimal `json:"quantity"`
 	Entry    decimal.Decimal `json:"entry"`
-	// Cost is everything paid for the position, including the buy fee.
-	Cost decimal.Decimal `json:"cost"`
-	// Peak is the highest price seen since the buy.
+	Cost     decimal.Decimal `json:"cost"`
 	Peak     decimal.Decimal `json:"peak"`
 	OpenedAt time.Time       `json:"opened_at"`
 }
 
-// Sample is the account value at one moment, beside buying and holding.
 type Sample struct {
 	Time      time.Time       `json:"time"`
 	Equity    decimal.Decimal `json:"equity"`

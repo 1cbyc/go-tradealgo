@@ -1,5 +1,3 @@
-// Command hardcoded fails when a tracked file holds a secret, a path that only
-// works on one computer, or a trading result typed in instead of computed.
 package main
 
 import (
@@ -44,15 +42,12 @@ var everywhere = []rule{
 }
 
 var (
-	// resultName matches names such as totalReturn, MaxDrawdown and win_rate.
 	resultName = regexp.MustCompile(`(?i)^(?:final_?|total_?|starting_?)?(?:equity|returns?|return_?percent(?:age)?|benchmark(?:_?return)?` +
 		`|(?:max_?|hold_?)?drawdown|sharpe(?:_?ratio)?|wins|win_?rate|profit|pnl|(?:un)?realized(?:_?pnl)?|trades|trade_?count|fees)$`)
-	// loose finds secrets without quotes, as in .env and YAML files. In Go code
-	// the same shape is an ordinary variable.
 	loose = rule{"secret", regexp.MustCompile(
 		`(?i)^\s*(?:export\s+|-\s+)?["']?[\w-]*(?:api_?key|api_?secret|secret_?key|access_?token|passphrase|password|passwd)["']?\s*[:=]\s*[a-z0-9][\w+/=.-]{7,}\s*(?:#.*)?$`)}
 	dollars = regexp.MustCompile(`\$\d`)
-	nonzero = regexp.MustCompile(`^[-+]?\$?[\d.,_]*[1-9][\d.,_]*%?$`) // a number written as text
+	nonzero = regexp.MustCompile(`^[-+]?\$?[\d.,_]*[1-9][\d.,_]*%?$`)
 )
 
 func main() {
@@ -76,7 +71,7 @@ func check() (found int, err error) {
 	for _, name := range strings.Split(strings.TrimRight(string(listed), "\x00"), "\x00") {
 		contents, err := os.ReadFile(name)
 		if os.IsNotExist(err) {
-			continue // deleted but not committed yet
+			continue
 		}
 		if err != nil {
 			return found, err
@@ -86,7 +81,7 @@ func check() (found int, err error) {
 			return found, err
 		}
 		for _, p := range problems {
-			fmt.Printf("%s:%d: %s\n", name, p.line, p.what) // never the value, as logs are public
+			fmt.Printf("%s:%d: %s\n", name, p.line, p.what)
 		}
 		found += len(problems)
 	}
@@ -120,9 +115,6 @@ func scan(name string, contents []byte) ([]problem, error) {
 	return append(problems, results...), err
 }
 
-// typedResults reads Go code and reports results that are given a fixed value,
-// and secrets joined together from pieces. Tests are left out, as they have to
-// state the answers they expect.
 func typedResults(name string, contents []byte) ([]problem, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, name, contents, 0)
@@ -171,7 +163,7 @@ func typedResults(name string, contents []byte) ([]problem, error) {
 				ast.Inspect(n.Body, func(inner ast.Node) bool {
 					switch inner := inner.(type) {
 					case *ast.FuncLit:
-						return false // its returns are its own
+						return false
 					case *ast.ReturnStmt:
 						for _, v := range inner.Results {
 							compare(n.Name.Name, v)
@@ -218,10 +210,8 @@ func nameOf(e ast.Expr) string {
 	return ""
 }
 
-// constants are the ones declared in a file, by name.
 type constants map[string]ast.Expr
 
-// fixed is true for a number other than zero. Zero is a fair starting value.
 func (c constants) fixed(e ast.Expr) bool {
 	switch v := c.value(e, 0); v.Kind() {
 	case constant.Int, constant.Float:
@@ -232,11 +222,10 @@ func (c constants) fixed(e ast.Expr) bool {
 	return false
 }
 
-// value works out an expression made only of constants, or gives Unknown.
 func (c constants) value(e ast.Expr, depth int) constant.Value {
 	unknown := constant.MakeUnknown()
 	if depth > 100 {
-		return unknown // constants that refer to each other do not compile anyway
+		return unknown
 	}
 	switch e := e.(type) {
 	case *ast.BasicLit:

@@ -1,9 +1,3 @@
-// Package engine keeps the account: it fills orders, charges costs and enforces
-// the risk limits. The backtester and the live paper trader both drive it, so a
-// strategy is treated the same way in each.
-//
-// An Engine is not safe for concurrent use. Each run owns one and calls it from
-// a single goroutine.
 package engine
 
 import (
@@ -17,13 +11,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// quantityPlaces is how finely a coin can be divided.
 const quantityPlaces = 6
 
 var one = decimal.NewFromInt(1)
 
-// Config holds costs and limits. Rates are fractions, so 0.05 is 5%.
-// A zero limit is switched off, except MaxPosition, which is required.
 type Config struct {
 	Cash             decimal.Decimal `json:"cash"`
 	MaxPosition      decimal.Decimal `json:"max_position"`
@@ -55,13 +46,11 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// Order waits for the next price.
 type Order struct {
 	Side   models.Side `json:"side"`
 	Reason string      `json:"reason"`
 }
 
-// State is everything needed to carry on after a restart.
 type State struct {
 	Cash         decimal.Decimal             `json:"cash"`
 	Positions    map[string]*models.Position `json:"positions"`
@@ -88,7 +77,6 @@ func NewState(cash decimal.Decimal) *State {
 	}
 }
 
-// Equity is cash plus every position at its latest price.
 func (s *State) Equity() decimal.Decimal {
 	total := s.Cash
 	for symbol, p := range s.Positions {
@@ -112,9 +100,6 @@ func New(cfg Config, state *State, log *slog.Logger) (*Engine, error) {
 
 func (e *Engine) State() *State { return e.state }
 
-// SetTarget records what the strategy wants. Only a change creates an order, so
-// after a stop closes a position the strategy must go flat before it can rebuy.
-// The order fills at the next price, never the one that produced the signal.
 func (e *Engine) SetTarget(symbol string, long bool) {
 	if e.state.Targets[symbol] == long {
 		return
@@ -127,13 +112,12 @@ func (e *Engine) SetTarget(symbol string, long bool) {
 	e.state.Pending[symbol] = Order{Side: side, Reason: "signal"}
 }
 
-// OnPrice handles a new traded price: it fills a waiting order, then checks stops.
 func (e *Engine) OnPrice(symbol string, price decimal.Decimal, at time.Time) {
 	e.state.Prices[symbol] = price
 	if order, ok := e.state.Pending[symbol]; ok {
 		delete(e.state.Pending, symbol)
 		if order.Side == models.Buy {
-			e.Mark() // another symbol may have just used up the drawdown limit
+			e.Mark()
 			e.buy(symbol, price, order.Reason, at)
 		} else {
 			e.sell(symbol, price, order.Reason, at)
@@ -154,9 +138,6 @@ func (e *Engine) OnPrice(symbol string, price decimal.Decimal, at time.Time) {
 	p.Peak = decimal.Max(p.Peak, price)
 }
 
-// OnRange checks stops against the high and low of a past bar whose opening
-// price was already given to OnPrice. A bar does not say which came first, so
-// the low is assumed to come before the high.
 func (e *Engine) OnRange(symbol string, high, low decimal.Decimal, at time.Time) {
 	p := e.state.Positions[symbol]
 	if p == nil {
@@ -173,13 +154,10 @@ func (e *Engine) OnRange(symbol string, high, low decimal.Decimal, at time.Time)
 	p.Peak = decimal.Max(p.Peak, high)
 }
 
-// SetClose updates the price used to value a position without trading on it.
 func (e *Engine) SetClose(symbol string, price decimal.Decimal) {
 	e.state.Prices[symbol] = price
 }
 
-// Mark values the account and enforces the drawdown limit. Going past it sells
-// everything at the next price and stops new buys for good.
 func (e *Engine) Mark() decimal.Decimal {
 	equity := e.state.Equity()
 	e.state.PeakEquity = decimal.Max(e.state.PeakEquity, equity)
@@ -198,8 +176,6 @@ func (e *Engine) Mark() decimal.Decimal {
 	return equity
 }
 
-// stopLevel is the higher of the stop loss and the trailing stop, as a falling
-// price reaches that one first.
 func (e *Engine) stopLevel(p *models.Position) (level decimal.Decimal, reason string) {
 	if e.cfg.StopLoss.IsPositive() {
 		level, reason = p.Entry.Mul(one.Sub(e.cfg.StopLoss)), "stop loss"
@@ -246,7 +222,6 @@ func (e *Engine) buy(symbol string, price decimal.Decimal, reason string, at tim
 	e.record(models.Trade{Symbol: symbol, Side: models.Buy, Quantity: quantity, Price: fill, Fee: fee, Reason: reason, Time: at})
 }
 
-// sell closes a whole position. No limit can block it.
 func (e *Engine) sell(symbol string, price decimal.Decimal, reason string, at time.Time) {
 	p := e.state.Positions[symbol]
 	if p == nil {
@@ -275,8 +250,6 @@ func (c Config) affordable(cash, fill decimal.Decimal) decimal.Decimal {
 	return decimal.Min(byCash, c.MaxPosition.Div(fill)).Truncate(quantityPlaces)
 }
 
-// Hold is the benchmark: buy each symbol once, with the same limit and costs,
-// and never sell.
 type Hold struct {
 	Cash       decimal.Decimal            `json:"cash"`
 	Quantities map[string]decimal.Decimal `json:"quantities"`

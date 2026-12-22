@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// Planted secrets and paths are split so that this file passes the check itself.
 var (
 	token36 = "gh" + "p_" + strings.Repeat("a", 36)
 	home    = "/Us" + "ers/someone"

@@ -17,8 +17,6 @@ import (
 
 var header = []string{"time", "low", "high", "open", "close", "volume"}
 
-// Market is a Client that keeps the bars it downloads in dir, so later runs
-// only fetch new hours.
 type Market struct {
 	*Client
 	dir string
@@ -26,8 +24,6 @@ type Market struct {
 
 func NewMarket(client *Client, dir string) *Market { return &Market{Client: client, dir: dir} }
 
-// Bars returns the bars that start in [start, end), oldest first. End must not
-// be later than the current hour, or an unfinished bar would be saved.
 func (m *Market) Bars(ctx context.Context, product string, start, end time.Time) ([]models.Bar, error) {
 	if err := CheckProduct(product); err != nil {
 		return nil, err

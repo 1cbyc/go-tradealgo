@@ -1,4 +1,3 @@
-// Package paper trades live prices with pretend money.
 package paper
 
 import (
@@ -15,21 +14,15 @@ import (
 )
 
 const (
-	// settle is how long after the hour a bar is given to become final.
-	settle = 15 * time.Second
-	// maxQuoteAge is how old a price can be and still be traded on.
-	maxQuoteAge = 2 * time.Minute
-	// maxClockError is how far ahead of this computer's clock a price can be.
+	settle        = 15 * time.Second
+	maxQuoteAge   = 2 * time.Minute
 	maxClockError = time.Minute
 	saveEvery     = time.Minute
 	statusEvery   = time.Hour
 )
 
-// maxJump is the largest move between two readings that is believed at once.
-// A larger one has to be confirmed by the next reading.
 var maxJump = decimal.RequireFromString("0.1")
 
-// Market is where prices come from.
 type Market interface {
 	Quote(ctx context.Context, product string) (models.Quote, error)
 	Bars(ctx context.Context, product string, start, end time.Time) ([]models.Bar, error)
@@ -46,7 +39,6 @@ type Runner struct {
 	log        *slog.Logger
 }
 
-// Open carries on with the run saved at path, or starts one.
 func Open(ctx context.Context, path string, cfg Config, market Market, now func() time.Time, log *slog.Logger) (*Runner, error) {
 	if len(cfg.Products) == 0 {
 		return nil, errors.New("no products to trade")
@@ -70,7 +62,6 @@ func Open(ctx context.Context, path string, cfg Config, market Market, now func(
 		return nil, err
 	}
 	if fresh {
-		// A day of slack covers hours in which nothing traded.
 		warmup := time.Duration(r.strategies[cfg.Products[0]].Warmup()+24) * models.BarLength
 		state = &State{
 			Config: cfg, StartedAt: now().UTC(), UpdatedAt: now().UTC(),
@@ -87,7 +78,6 @@ func Open(ctx context.Context, path string, cfg Config, market Market, now func(
 		return nil, err
 	}
 
-	// Strategies are not saved. They are rebuilt by replaying the same bars.
 	for _, product := range cfg.Products {
 		end := r.closedHour()
 		if !fresh {
@@ -114,7 +104,6 @@ func Open(ctx context.Context, path string, cfg Config, market Market, now func(
 
 func (r *Runner) State() *State { return r.state }
 
-// Run trades until ctx ends. Losing the connection only pauses it.
 func (r *Runner) Run(ctx context.Context, every time.Duration) error {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -145,8 +134,6 @@ func (r *Runner) Run(ctx context.Context, every time.Duration) error {
 	}
 }
 
-// Step reads the market once. A problem with one product does not stop the
-// others, and whatever was missed is picked up by a later step.
 func (r *Runner) Step(ctx context.Context) error {
 	var problems []error
 	for _, product := range r.state.Config.Products {
@@ -159,7 +146,7 @@ func (r *Runner) Step(ctx context.Context) error {
 		}
 	}
 	if len(r.state.Hold.Quantities) < len(r.state.Config.Products) {
-		return errors.Join(problems...) // not every product has a price yet
+		return errors.Join(problems...)
 	}
 	r.state.UpdatedAt = r.now().UTC()
 	equity := r.engine.Mark()
@@ -171,8 +158,6 @@ func (r *Runner) Step(ctx context.Context) error {
 	return errors.Join(problems...)
 }
 
-// readBars gives finished bars to the strategy. After a long gap only the
-// latest signal counts, and it fills at today's price.
 func (r *Runner) readBars(ctx context.Context, product string) error {
 	start, end := r.state.LastBar[product].Add(models.BarLength), r.closedHour()
 	if !start.Before(end) {
@@ -219,7 +204,6 @@ func jumped(from, to decimal.Decimal) bool {
 	return to.Sub(from).Abs().GreaterThan(from.Mul(maxJump))
 }
 
-// closedHour is the end of the latest bar that is final.
 func (r *Runner) closedHour() time.Time {
 	return r.now().UTC().Add(-settle).Truncate(models.BarLength)
 }

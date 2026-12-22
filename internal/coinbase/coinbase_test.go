@@ -14,7 +14,6 @@ import (
 
 var midnight = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// server answers candle requests, newest first as Coinbase does, and counts them.
 func server(t *testing.T, requests *int) *Client {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,3 @@
-// Package simulator makes up prices, for trying things out without a network.
 package simulator
 
 import (
@@ -10,14 +9,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// ticksPerBar is how many moves make up one bar, which gives it a high and low.
 const ticksPerBar = 12
 
-// lowest keeps a long fall from rounding to a price of zero.
 const lowest = 1e-6
 
-// Bars returns count bars of a random walk. Volatility is the typical move per
-// bar as a fraction, so 0.01 is 1%. The same seed always gives the same prices.
 func Bars(start time.Time, count int, price, volatility float64, seed int64) []models.Bar {
 	random := rand.New(rand.NewSource(seed))
 	start = start.UTC()

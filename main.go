@@ -1,5 +1,3 @@
-// Command trade-algo-go tests trading strategies on past prices and paper
-// trades them on live ones. It cannot place real orders.
 package main
 
 import (
@@ -36,10 +34,8 @@ const usage = `usage: trade-algo-go <command> [flags]
 Add -h after a command to see its flags.
 `
 
-// maxMissing is the largest share of hours a backtest may lack.
 const maxMissing = 0.01
 
-// maxDays is far longer than any price history.
 const maxDays = 20_000
 
 func main() {
@@ -73,7 +69,6 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	return fmt.Errorf("unknown command %q", args[0])
 }
 
-// options are the flags shared by every command that trades.
 type options struct {
 	strategy strategies.Settings
 	engine   engine.Config
@@ -158,7 +153,7 @@ func runBacktest(ctx context.Context, args []string, out, errOut io.Writer) erro
 		return err
 	}
 	start := end.AddDate(0, 0, -*days)
-	first := start.Add(-time.Duration(strategy.Warmup()+24) * models.BarLength) // a day of slack for hours without trades
+	first := start.Add(-time.Duration(strategy.Warmup()+24) * models.BarLength)
 	market := coinbase.NewMarket(coinbase.NewClient(), filepath.Join(*data, "prices"))
 	all, err := market.Bars(ctx, *product, first, end)
 	if err != nil {

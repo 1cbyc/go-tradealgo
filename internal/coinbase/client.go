@@ -1,5 +1,3 @@
-// Package coinbase reads public prices from Coinbase. It needs no account and
-// cannot place orders.
 package coinbase
 
 import (
@@ -27,7 +25,6 @@ const (
 
 var productPattern = regexp.MustCompile(`^[A-Z0-9]+-[A-Z0-9]+$`)
 
-// CheckProduct rejects names that are not like BTC-USD.
 func CheckProduct(product string) error {
 	if !productPattern.MatchString(product) {
 		return fmt.Errorf("%q is not a product name like BTC-USD", product)
@@ -45,7 +42,6 @@ func NewClient() *Client {
 	return &Client{base: apiURL, http: &http.Client{Timeout: 20 * time.Second}, backoff: time.Second}
 }
 
-// Quote returns the latest trade.
 func (c *Client) Quote(ctx context.Context, product string) (models.Quote, error) {
 	if err := CheckProduct(product); err != nil {
 		return models.Quote{}, err
@@ -63,8 +59,6 @@ func (c *Client) Quote(ctx context.Context, product string) (models.Quote, error
 	return models.Quote{Price: body.Price, Time: body.Time.UTC()}, nil
 }
 
-// fetchBars returns the bars that start in [start, end), oldest first. Coinbase
-// leaves out hours in which nothing traded.
 func (c *Client) fetchBars(ctx context.Context, product string, start, end time.Time) ([]models.Bar, error) {
 	var bars []models.Bar
 	for start.Before(end) {
@@ -96,7 +90,6 @@ func (c *Client) fetchBars(ctx context.Context, product string, start, end time.
 	return bars, nil
 }
 
-// parseRow reads time, low, high, open, close, volume.
 func parseRow[T ~string](row []T) (models.Bar, error) {
 	if len(row) != 6 {
 		return models.Bar{}, fmt.Errorf("expected 6 values, got %d", len(row))
@@ -118,7 +111,6 @@ func parseRow[T ~string](row []T) (models.Bar, error) {
 	return bar, bar.Validate()
 }
 
-// get retries when the network, the rate limit or the server is at fault.
 func (c *Client) get(ctx context.Context, path string, query url.Values, into any) error {
 	var err error
 	for attempt := 0; attempt < attempts; attempt++ {

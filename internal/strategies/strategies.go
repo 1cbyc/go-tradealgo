@@ -1,4 +1,3 @@
-// Package strategies turns a stream of closing prices into a wanted position.
 package strategies
 
 import (
@@ -6,16 +5,11 @@ import (
 	"math"
 )
 
-// Strategy is fed each closing price once, in order, and says whether it wants
-// to hold the asset. It never sees the portfolio, so its signals depend only on
-// market prices.
 type Strategy interface {
 	Update(close float64) (long bool)
-	// Warmup is how many earlier bars it should be fed before it is trusted.
 	Warmup() int
 }
 
-// Settings choose a strategy. Short is unused by reversion, Entry only used by it.
 type Settings struct {
 	Name  string  `json:"name"`
 	Short int     `json:"short,omitempty"`
@@ -23,10 +17,8 @@ type Settings struct {
 	Entry float64 `json:"entry,omitempty"`
 }
 
-// maxWindow is over eleven years of hours.
 const maxWindow = 100_000
 
-// Names lists every strategy New accepts.
 var Names = []string{"sma", "ema", "reversion"}
 
 func New(s Settings) (Strategy, error) {
@@ -58,7 +50,6 @@ func (s Settings) String() string {
 	return fmt.Sprintf("%s %d/%d", s.Name, s.Short, s.Long)
 }
 
-// sma holds while the short average is above the long one.
 type sma struct {
 	short  int
 	prices *window
@@ -71,14 +62,12 @@ func (s *sma) Update(price float64) bool {
 	return s.prices.full() && s.prices.mean(s.short) > s.prices.mean(s.prices.size)
 }
 
-// ema is sma with averages that favour recent prices.
 type ema struct {
 	shortSpan, longSpan int
 	short, long         float64
 	seen                int
 }
 
-// The first price fades from an average slowly, so allow five windows for it.
 func (e *ema) Warmup() int { return 5 * e.longSpan }
 
 func (e *ema) Update(price float64) bool {
@@ -92,8 +81,6 @@ func (e *ema) Update(price float64) bool {
 	return e.seen >= e.longSpan && e.short > e.long
 }
 
-// reversion buys when the price is entry deviations below its average and sells
-// once it is back at the average.
 type reversion struct {
 	entry  float64
 	prices *window
@@ -110,7 +97,7 @@ func (r *reversion) Update(price float64) bool {
 	mean := r.prices.mean(r.prices.size)
 	deviation := r.prices.deviation(mean)
 	if deviation == 0 {
-		r.long = false // a flat price is at its average
+		r.long = false
 		return false
 	}
 	switch score := (price - mean) / deviation; {
@@ -122,7 +109,6 @@ func (r *reversion) Update(price float64) bool {
 	return r.long
 }
 
-// window keeps the last size values.
 type window struct {
 	size   int
 	values []float64
@@ -142,7 +128,6 @@ func (w *window) add(v float64) {
 	w.next = (w.next + 1) % w.size
 }
 
-// mean averages the latest n values. The window must be full.
 func (w *window) mean(n int) float64 {
 	sum := 0.0
 	for i := 1; i <= n; i++ {
